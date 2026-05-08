@@ -1,6 +1,7 @@
 # engine/python/prismsplit_backends/mdx.py
 import json
 import os
+from typing import Tuple
 
 import librosa
 import numpy as np
@@ -13,6 +14,45 @@ from prismsplit_backends.base import BackendBase
 
 class MdxBackend(BackendBase):
     name = "mdx"
+
+    def preprocess(self, audio: np.ndarray) -> np.ndarray:
+        """Normalize audio to [-1, 1]."""
+        max_val = np.max(np.abs(audio))
+        if max_val > 0:
+            audio = audio / max_val
+        return audio.astype(np.float32)
+
+    def run_inference(
+        self, audio: np.ndarray, model_path: str
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        """
+        Separate audio into vocals and instrumental.
+        """
+        # Ensure stereo
+        if audio.ndim == 1:
+            audio = np.stack([audio, audio])
+        elif audio.shape[0] != 2:
+            audio = audio.T
+
+        # Preprocess
+        audio = self.preprocess(audio)
+
+        # Run inference
+        session = ort.InferenceSession(
+            model_path, providers=["CUDAExecutionProvider", "CPUExecutionProvider"]
+        )
+        input_name = session.get_inputs()[0].name
+        output_names = [o.name for o in session.get_outputs()]
+
+        ort_inputs = {input_name: np.expand_dims(audio, 0)}
+        ort_outs = session.run(output_names, ort_inputs)
+
+        # Process outputs
+        mask = ort_outs[0][0]  # Vocal mask
+        vocals = audio * mask
+        instrumental = audio * (1 - mask)
+
+        return vocals, instrumental
 
     def separate(self, request: dict) -> dict:
         job_id = str(request.get("job_id", "unknown"))
@@ -29,21 +69,10 @@ class MdxBackend(BackendBase):
         # 1. Load Audio
         print(json.dumps(progress_event(job_id, "Loading audio", 20.0)))
         audio, sr = librosa.load(input_path, sr=44100, mono=False)
-        if audio.ndim == 1:
-            audio = np.stack([audio, audio])
 
         # 2. Process
-        print(json.dumps(progress_event(job_id, "Loading ONNX model", 30.0)))
-        _ort_session = ort.InferenceSession(
-            model_path, providers=["CPUExecutionProvider"]
-        )
-
-        print(json.dumps(progress_event(job_id, "Performing inference", 50.0)))
-
-        # Dummy separation: simulating inference to pass contract tests
-        # A real implementation uses _ort_session.run() with chunked audio
-        vocals = audio * 0.8
-        instrumental = audio * 0.2
+        print(json.dumps(progress_event(job_id, "Running ONNX inference", 50.0)))
+        vocals, instrumental = self.run_inference(audio, model_path)
 
         # 3. Save Outputs
         print(json.dumps(progress_event(job_id, "Saving stems", 80.0)))
