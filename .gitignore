@@ -32,3 +32,5 @@ AGENTS.md
 
 target/
 *.onnx
+repomix-output.xml
+uvr/models/VR_Models/*.pth
