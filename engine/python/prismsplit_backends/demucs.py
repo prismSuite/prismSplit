@@ -5,12 +5,11 @@ from typing import Tuple
 
 import librosa
 import numpy as np
-import soundfile as sf
 import torch
 from demucs.pretrained import get_model
 from prismsplit_protocol import progress_event
 
-from prismsplit_backends.base import BackendBase
+from prismsplit_backends.base import BackendBase, save_stem_audio
 from prismsplit_backends.model_request import resolve_demucs_model_name
 
 
@@ -73,24 +72,26 @@ class DemucsBackend(BackendBase):
         model_name = resolve_demucs_model_name(request)
 
         # 1. Load Audio
-        print(json.dumps(progress_event(job_id, "Loading audio", 20.0)))
+        print(json.dumps(progress_event(job_id, "Loading audio", 20.0)), flush=True)
         audio, sr = librosa.load(input_path, sr=44100, mono=False)
 
         # 2. Process
-        print(json.dumps(progress_event(job_id, "Running Demucs inference", 50.0)))
+        print(json.dumps(progress_event(job_id, "Running Demucs inference", 50.0)), flush=True)
         vocals, instrumental = self.run_inference(audio, model_name, request)
 
         # 3. Save Outputs
-        print(json.dumps(progress_event(job_id, "Saving stems", 80.0)))
+        print(json.dumps(progress_event(job_id, "Saving stems", 80.0)), flush=True)
         base_name = os.path.splitext(os.path.basename(input_path))[0]
+        export_format = str(request.get("format", "wav"))
 
-        vocals_path = os.path.join(output_dir, f"{base_name}_(Vocals).wav")
-        instrumental_path = os.path.join(output_dir, f"{base_name}_(Instrumental).wav")
+        vocals_path = save_stem_audio(
+            output_dir, f"{base_name}_(Vocals)", vocals, sr, export_format
+        )
+        instrumental_path = save_stem_audio(
+            output_dir, f"{base_name}_(Instrumental)", instrumental, sr, export_format
+        )
 
-        sf.write(vocals_path, vocals.T, sr)
-        sf.write(instrumental_path, instrumental.T, sr)
-
-        print(json.dumps(progress_event(job_id, "Complete", 100.0)))
+        print(json.dumps(progress_event(job_id, "Complete", 100.0)), flush=True)
 
         return {
             "vocals_path": vocals_path,

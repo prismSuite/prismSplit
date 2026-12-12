@@ -151,9 +151,12 @@ impl PrismSplitApp {
         });
     }
 
-    pub(crate) fn process_audio(&self) {
+    pub(crate) fn process_audio(&mut self) {
         let tx = self.state.tx.clone();
         let backend = Arc::clone(&self.backend);
+        let job_id = uuid::Uuid::new_v4().to_string();
+        self.state.active_job_id = Some(job_id.clone());
+        self.state.cancelled_job_id = None;
         let input_file = self.state.input_file.clone();
         let model = self.state.selected_model.clone();
         let output_dir = if self.state.enable_preview {
@@ -167,6 +170,7 @@ impl PrismSplitApp {
             self.state.output_dir.clone()
         };
         let quality = self.state.quality.clone();
+        let export_format = self.state.export_format.clone();
 
         let _ = tx.send(AppMsg::Log(format!(
             "INIT: Starting separation for <{}>.",
@@ -179,23 +183,44 @@ impl PrismSplitApp {
         self.runtime.spawn(async move {
             let tx_events = tx.clone();
             let result = backend
-                .process_audio(input_file, model, output_dir, quality, move |event: &EngineEvent| {
-                    if event.event == "progress" {
-                        let _ = tx_events.send(AppMsg::ProcessProgress {
-                            message: event
-                                .message
-                                .clone()
-                                .unwrap_or_else(|| "Working...".into()),
-                            percent: event.percent.unwrap_or_default(),
-                        });
-                    } else if let Some(message) = &event.message {
-                        let _ = tx_events.send(AppMsg::Log(format!("ENGINE: {}", message)));
-                    }
-                })
+                .process_audio(
+                    job_id.clone(),
+                    input_file,
+                    model,
+                    output_dir,
+                    quality,
+                    export_format,
+                    move |event: &EngineEvent| {
+                        if event.event == "progress" {
+                            let _ = tx_events.send(AppMsg::ProcessProgress {
+                                message: event
+                                    .message
+                                    .clone()
+                                    .unwrap_or_else(|| "Working...".into()),
+                                percent: event.percent.unwrap_or_default(),
+                            });
+                        } else if let Some(message) = &event.message {
+                            let _ = tx_events.send(AppMsg::Log(format!("ENGINE: {}", message)));
+                        }
+                    },
+                )
                 .await
                 .map_err(|error| error.to_string());
-            let _ = tx.send(AppMsg::ProcessFinished(result));
+            let _ = tx.send(AppMsg::ProcessFinished { job_id, result });
         });
+    }
+
+    pub(crate) fn cancel_processing(&mut self) {
+        if let Some(job_id) = self.state.active_job_id.clone() {
+            self.state.cancelled_job_id = Some(job_id.clone());
+            self.state.is_processing = false;
+            self.state.process_progress = 0.0;
+            self.state.push_log("USER: Separation cancelled by user.");
+            let backend = Arc::clone(&self.backend);
+            self.runtime.spawn(async move {
+                backend.kill_process(&job_id).await;
+            });
+        }
     }
 
     pub(crate) fn browse_input_file(&mut self) {
@@ -440,9 +465,19 @@ impl PrismSplitApp {
                     self.state
                         .push_log(format!("ENGINE: {} ({:.0}%)", message, percent));
                 }
-                AppMsg::ProcessFinished(result) => {
-                    self.state.is_processing = false;
-                    self.state.process_progress = 0.0;
+                AppMsg::ProcessFinished { job_id, result } => {
+                    if self.state.cancelled_job_id.as_deref() == Some(job_id.as_str()) {
+                        self.state.cancelled_job_id = None;
+                        if self.state.active_job_id.as_deref() == Some(job_id.as_str()) {
+                            self.state.active_job_id = None;
+                        }
+                        continue;
+                    }
+                    if self.state.active_job_id.as_deref() == Some(job_id.as_str()) {
+                        self.state.active_job_id = None;
+                        self.state.is_processing = false;
+                        self.state.process_progress = 0.0;
+                    }
                     match result {
                         Ok(response) => {
                             self.state.push_log(format!(
@@ -458,7 +493,7 @@ impl PrismSplitApp {
                                 self.runtime.spawn(async move {
                                     let _ = tx.send(AppMsg::Log("PREVIEW: Analyzing spectral data...".into()));
                                     
-                                    let analysis_future = async {
+                                    let analysis_handle = tokio::task::spawn_blocking(move || {
                                         let mut stems = Vec::new();
                                         if let Ok(peaks) = crate::preview::analyze_audio_peaks(&vocals_path, 180) {
                                             stems.push(crate::preview::StemPreview {
@@ -481,11 +516,15 @@ impl PrismSplitApp {
                                             });
                                         }
                                         stems
-                                    };
+                                    });
 
-                                    match tokio::time::timeout(std::time::Duration::from_secs(30), analysis_future).await {
-                                        Ok(stems) => {
+                                    match tokio::time::timeout(std::time::Duration::from_secs(30), analysis_handle).await {
+                                        Ok(Ok(stems)) => {
                                             let _ = tx.send(AppMsg::PreviewStemsLoaded(stems));
+                                        }
+                                        Ok(Err(err)) => {
+                                            let _ = tx.send(AppMsg::Log(format!("WARNING: Preview analysis failed: {}", err)));
+                                            let _ = tx.send(AppMsg::PreviewStemsLoaded(Vec::new()));
                                         }
                                         Err(_) => {
                                             let _ = tx.send(AppMsg::Log("WARNING: Preview analysis timed out".into()));
@@ -559,7 +598,7 @@ impl eframe::App for PrismSplitApp {
             .show(ctx, |ui| {
                 ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
                     ui.label(
-                        RichText::new("PRISMSPLIT // EGUi ALPHA")
+                        RichText::new(format!("PRISMSPLIT // v{}", env!("CARGO_PKG_VERSION")))
                             .monospace()
                             .strong()
                             .color(Color32::from_rgb(34, 211, 238)),

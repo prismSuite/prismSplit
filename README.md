@@ -76,8 +76,8 @@ PrismSplit splits its work between two layers:
 
 1.  **Clone the repo**
     ```bash
-    git clone https://github.com/julesklord/prismsplit.git
-    cd prismsplit
+    git clone https://github.com/prismSuite/prismSplit.git
+    cd prismSplit
     ```
 
 2.  **Configure Python version (Linux / macOS)**

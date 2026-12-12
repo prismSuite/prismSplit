@@ -2,6 +2,15 @@ use egui::{Color32, RichText};
 use crate::app::PrismSplitApp;
 
 pub fn show(app: &mut PrismSplitApp, ctx: &egui::Context) {
+    if app.state.current_playing_stem.is_some() && !app.playback_controller.is_playing() {
+        if let Some(active) = app.state.active_preview_stems.as_mut() {
+            for s in active.iter_mut() {
+                s.is_playing = false;
+            }
+        }
+        app.state.current_playing_stem = None;
+    }
+
     let Some(stems) = app.state.active_preview_stems.clone() else {
         return;
     };
@@ -151,10 +160,12 @@ pub fn show(app: &mut PrismSplitApp, ctx: &egui::Context) {
                             app.playback_controller.stop();
                             current_playing_id = None;
                         } else {
-                            s.is_playing = true;
                             if let Err(e) = app.playback_controller.play(&s.file_path) {
+                                s.is_playing = false;
+                                current_playing_id = None;
                                 app.state.push_log(format!("ERROR: Failed to play audio: {}", e));
                             } else {
+                                s.is_playing = true;
                                 current_playing_id = Some(id.clone());
                             }
                         }

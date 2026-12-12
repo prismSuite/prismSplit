@@ -8,8 +8,15 @@ pub fn show(app: &mut PrismSplitApp, ui: &mut Ui) {
         fieldset(col_0, "SYSTEM_PATHS", |ui| {
             ui.label("MODELS DIRECTORY");
             ui.horizontal(|ui| {
-                let value = app.state.config.models_dir.get_or_insert_with(String::new);
-                ui.text_edit_singleline(value);
+                let mut models_dir = app.state.config.models_dir.clone().unwrap_or_default();
+                if ui.text_edit_singleline(&mut models_dir).changed() {
+                    let trimmed = models_dir.trim();
+                    app.state.config.models_dir = if trimmed.is_empty() {
+                        None
+                    } else {
+                        Some(trimmed.to_string())
+                    };
+                }
                 if ui.button("BROWSE").clicked() {
                     app.browse_models_dir();
                 }
@@ -17,8 +24,15 @@ pub fn show(app: &mut PrismSplitApp, ui: &mut Ui) {
 
             ui.label("CACHE DIRECTORY");
             ui.horizontal(|ui| {
-                let value = app.state.config.cache_dir.get_or_insert_with(String::new);
-                ui.text_edit_singleline(value);
+                let mut cache_dir = app.state.config.cache_dir.clone().unwrap_or_default();
+                if ui.text_edit_singleline(&mut cache_dir).changed() {
+                    let trimmed = cache_dir.trim();
+                    app.state.config.cache_dir = if trimmed.is_empty() {
+                        None
+                    } else {
+                        Some(trimmed.to_string())
+                    };
+                }
                 if ui.button("BROWSE").clicked() {
                     app.browse_cache_dir();
                 }

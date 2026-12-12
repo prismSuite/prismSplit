@@ -3,7 +3,7 @@
 
  > **Date:** 2026-06-09
  > **Scope:** `download_manager.rs`, `backend.rs`, `app.rs`, `app_paths.rs`, `preview.rs`, `state.rs`, `model_registry.rs`, `theme.rs`, `widgets.rs`
- > **Status:** Open — awaiting implementation
+ > **Status:** Resolved — v1.0.0
 
  ---
 
@@ -331,3 +331,15 @@
  5. **Fix preview timeout** (Item 6) — prevents UI lockup.
  6. **Add debounced progress / D&D validation** (Items 8, 11) — polish.
  7. **Waveform caching + eframe persistence** (Items 12, 15) — performance.
+
+ ---
+
+ ## 9. Resolution Summary (v1.0.0)
+
+ All 17 items from the original audit were implemented across the v0.1 → v1.0 stabilization cycle (`AppPaths` platform directories, atomic downloads with retries/resume and `VerificationResult`, debounced `auto_save_config`, `spawn_blocking` + 30s timeout on preview peak analysis, job cancellation, D&D extension filtering, cached waveform shapes, `PlaybackController` stream reuse, `RwLock` for `models_dir`, and `eframe` persistence).
+
+ Additional v1.0.0 stabilization fixes:
+ - **Catalog parity:** `handle_list_models` now returns both `isInstalled` and `is_installed` so Rust deserializes installed status accurately.
+ - **Export formats:** `WAV`, `FLAC`, and `MP3` (via `ffmpeg` + temp WAV cleanup) are wired end-to-end from UI to Python backends.
+ - **Unique job IDs & clean cancellation:** Separation jobs use UUIDs and suppress false halted errors when cancelled by the user.
+ - **Preview & settings polish:** `is_playing` resets when playback finishes or fails; blank custom directories in Settings no longer persist `Some("")`; `save_catalog` writes atomically; `mdx.py` guards against short-audio division by zero and flushes progress lines immediately.

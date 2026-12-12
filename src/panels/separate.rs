@@ -102,14 +102,7 @@ pub fn show(app: &mut PrismSplitApp, ui: &mut Ui) {
                 true,
                 Color32::from_rgb(239, 68, 68),
             ) {
-                let backend = std::sync::Arc::clone(&app.backend);
-                let rt = std::sync::Arc::clone(&app.runtime);
-                rt.spawn(async move {
-                    backend.kill_process("job-local").await;
-                });
-                app.state.is_processing = false;
-                app.state.process_progress = 0.0;
-                app.state.push_log("USER: Separation cancelled by user.");
+                app.cancel_processing();
             }
         } else {
             // Show noise floor (signal present indicator)

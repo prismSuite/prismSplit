@@ -23,7 +23,7 @@ fn main() -> eframe::Result<()> {
 
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("PrismSplit // Native Egui")
+            .with_title(format!("PrismSplit v{}", env!("CARGO_PKG_VERSION")))
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([960.0, 640.0]),
         ..Default::default()

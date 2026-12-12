@@ -77,13 +77,26 @@ impl ModelRegistry {
     }
 
     pub fn save_catalog(&self, catalog: &[ModelCatalogEntry]) -> Result<()> {
+        if let Some(parent) = self.catalog_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
         let contents = serde_json::to_string_pretty(catalog)?;
-        std::fs::write(&self.catalog_path, contents).with_context(|| {
+        let temp_path = self.catalog_path.with_extension("json.tmp");
+        std::fs::write(&temp_path, contents).with_context(|| {
             format!(
-                "Failed to write model catalog to {}",
-                self.catalog_path.display()
+                "Failed to write temp model catalog to {}",
+                temp_path.display()
             )
         })?;
+        if let Err(err) = std::fs::rename(&temp_path, &self.catalog_path) {
+            let _ = std::fs::remove_file(&temp_path);
+            return Err(err).with_context(|| {
+                format!(
+                    "Failed to finalize model catalog at {}",
+                    self.catalog_path.display()
+                )
+            });
+        }
         Ok(())
     }
 }

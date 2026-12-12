@@ -25,10 +25,20 @@ impl Backend {
     pub fn new(app_root: PathBuf, resource_dir: PathBuf, config_path: PathBuf) -> Self {
         let config = load_config(&config_path);
         let mut paths = AppPaths::new(app_root, resource_dir);
-        if let Some(custom_models) = config.models_dir.clone() {
+        if let Some(custom_models) = config
+            .models_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             paths.models_dir = PathBuf::from(custom_models);
         }
-        if let Some(custom_cache) = config.cache_dir.clone() {
+        if let Some(custom_cache) = config
+            .cache_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             paths.cache_dir = PathBuf::from(custom_cache);
         }
 
@@ -51,16 +61,32 @@ impl Backend {
         load_config(&self.config_path)
     }
 
-    pub fn update_config(&self, config: AppConfig) -> Result<()> {
+    pub fn update_config(&self, mut config: AppConfig) -> Result<()> {
+        config.models_dir = config
+            .models_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        config.cache_dir = config
+            .cache_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+
         let old_config = self.load_config();
         let models_dir_changed = config.models_dir != old_config.models_dir;
 
         save_config(&self.config_path, &config)?;
 
         if models_dir_changed {
-            if let Some(new_path) = &config.models_dir {
-                self.model_registry.set_models_dir(PathBuf::from(new_path));
-            }
+            let next_models_dir = config
+                .models_dir
+                .as_deref()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| self.runtime_manager.paths().app_data_dir.join("models"));
+            self.model_registry.set_models_dir(next_models_dir);
         }
 
         Ok(())
@@ -142,7 +168,7 @@ impl Backend {
             std::fs::create_dir_all(&*dir)?;
             dir.join(&entry.filename)
         };
-        let temp_destination = destination.with_extension("download");
+        let temp_destination = destination.with_file_name(format!("{}.download", entry.filename));
 
         let mut last_percent = -1.0_f32;
         let mut last_emit = std::time::Instant::now() - std::time::Duration::from_secs(1);
@@ -189,20 +215,30 @@ impl Backend {
 
     pub async fn process_audio<F>(
         &self,
+        job_id: String,
         file_path: String,
         model: String,
         output_dir: String,
         _quality: String,
+        export_format: String,
         on_event: F,
     ) -> Result<ProcessAudioResponse>
     where
         F: FnMut(&EngineEvent) + Send + 'static,
     {
+        let normalized_format = {
+            let trimmed = export_format.trim().to_lowercase();
+            if trimmed.is_empty() {
+                "wav".to_string()
+            } else {
+                trimmed
+            }
+        };
         let request = SeparationRequest {
             input_path: file_path.clone(),
             model_id: model.clone(),
             output_dir: output_dir.clone(),
-            format: "wav".into(),
+            format: normalized_format.clone(),
         };
         job_manager::validate_request(&request)?;
 
@@ -243,7 +279,7 @@ impl Backend {
         let cpu_threads = config.cpu_threads.unwrap_or(0);
 
         let mut payload = serde_json::json!({
-            "job_id": "job-local",
+            "job_id": job_id,
             "backend": entry.backend,
             "model_name": std::path::Path::new(&entry.filename)
                 .file_stem()
@@ -252,6 +288,7 @@ impl Backend {
             "input_path": file_path,
             "model_path": model_path,
             "output_dir": output_dir,
+            "format": normalized_format,
             "device": device,
             "overlap": overlap,
         });
@@ -263,7 +300,6 @@ impl Backend {
         }
 
         let bridge = EngineBridge::new(python_exe, engine_script);
-        let job_id = "job-local".to_string();
         let mut child = bridge.spawn_command("separate", payload).await?;
         let stdout = child
             .stdout
@@ -309,7 +345,7 @@ impl Backend {
                     .ok_or_else(|| anyhow!("Engine result missing instrumental_path"))?;
 
                 Ok(ProcessAudioResponse {
-                    job_id: terminal.job_id.unwrap_or_else(|| "job-local".into()),
+                    job_id: terminal.job_id.unwrap_or(job_id),
                     vocals_path: vocals_path.into(),
                     instrumental_path: instrumental_path.into(),
                     backend: entry.backend,
@@ -327,7 +363,7 @@ impl Backend {
 
     pub async fn sync_uvr_catalog(&self) -> Result<usize> {
         let client = reqwest::Client::builder()
-            .user_agent("PrismSplit/0.1.0")
+            .user_agent(format!("PrismSplit/{}", env!("CARGO_PKG_VERSION")))
             .timeout(std::time::Duration::from_secs(10))
             .http1_only()
             .build()?;
@@ -489,7 +525,7 @@ impl Backend {
         let vr_data_url = "https://raw.githubusercontent.com/TRvlvr/application_data/main/vr_model_data/model_data_new.json";
 
         let client = reqwest::Client::builder()
-            .user_agent("PrismSplit/0.1.0")
+            .user_agent(format!("PrismSplit/{}", env!("CARGO_PKG_VERSION")))
             .timeout(std::time::Duration::from_secs(10))
             .build()?;
 

@@ -10,11 +10,10 @@ from typing import Tuple
 import librosa
 import numpy as np
 import onnxruntime as ort
-import soundfile as sf
 import torch
 from prismsplit_protocol import progress_event
 
-from prismsplit_backends.base import BackendBase
+from prismsplit_backends.base import BackendBase, save_stem_audio
 
 # Try to use the shared helper to find/insert the vendored `uvr` directory
 try:
@@ -143,9 +142,10 @@ class MdxBackend(BackendBase):
             divider[:, start:end] += window
 
             # Progress (30% to 80% range)
-            progress = 30.0 + (50.0 * (i / (mixture.shape[1] - chunk_size)))
+            denom = max(1, mixture.shape[1] - chunk_size)
+            progress = 30.0 + (50.0 * (i / denom))
             if i % (step * 5) == 0:
-                print(json.dumps(progress_event(job_id, "Processing chunks", progress)))
+                print(json.dumps(progress_event(job_id, "Processing chunks", progress)), flush=True)
 
         # Finalize vocals
         vocals = (result / (divider + 1e-10))[:, margin : margin + total_samples]
@@ -168,24 +168,26 @@ class MdxBackend(BackendBase):
             raise ValueError(f"Model file not found: {model_path}")
 
         # 1. Load Audio
-        print(json.dumps(progress_event(job_id, "Loading audio", 20.0)))
+        print(json.dumps(progress_event(job_id, "Loading audio", 20.0)), flush=True)
         audio, sr = librosa.load(input_path, sr=44100, mono=False)
 
         # 2. Process
-        print(json.dumps(progress_event(job_id, "Running MDX-Net inference", 30.0)))
+        print(json.dumps(progress_event(job_id, "Running MDX-Net inference", 30.0)), flush=True)
         vocals, instrumental = self.run_inference(audio, model_path, job_id, request)
 
         # 3. Save Outputs
-        print(json.dumps(progress_event(job_id, "Saving stems", 90.0)))
+        print(json.dumps(progress_event(job_id, "Saving stems", 90.0)), flush=True)
         base_name = os.path.splitext(os.path.basename(input_path))[0]
+        export_format = str(request.get("format", "wav"))
 
-        vocals_path = os.path.join(output_dir, f"{base_name}_(Vocals).wav")
-        instrumental_path = os.path.join(output_dir, f"{base_name}_(Instrumental).wav")
+        vocals_path = save_stem_audio(
+            output_dir, f"{base_name}_(Vocals)", vocals, sr, export_format
+        )
+        instrumental_path = save_stem_audio(
+            output_dir, f"{base_name}_(Instrumental)", instrumental, sr, export_format
+        )
 
-        sf.write(vocals_path, vocals.T, sr)
-        sf.write(instrumental_path, instrumental.T, sr)
-
-        print(json.dumps(progress_event(job_id, "Complete", 100.0)))
+        print(json.dumps(progress_event(job_id, "Complete", 100.0)), flush=True)
 
         return {
             "vocals_path": vocals_path,

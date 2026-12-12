@@ -9,6 +9,7 @@ from unittest import mock
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from prismsplit_backends import get_backend
+from prismsplit_backends.base import save_stem_audio
 from prismsplit_backends.model_request import resolve_demucs_model_name
 from prismsplit_engine import handle_doctor, handle_list_models, parse_request
 
@@ -70,6 +71,7 @@ class TestEntrypoint(unittest.TestCase):
         self.assertEqual(result["event"], "result")
         self.assertEqual(len(result["payload"]["models"]), 1)
         self.assertTrue(result["payload"]["models"][0]["is_installed"])
+        self.assertTrue(result["payload"]["models"][0]["isInstalled"])
 
     def test_list_models_prefers_local_path_for_installed_state(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -102,6 +104,7 @@ class TestEntrypoint(unittest.TestCase):
             result = handle_list_models({"catalog_path": catalog_path})
 
         self.assertTrue(result["payload"]["models"][0]["is_installed"])
+        self.assertTrue(result["payload"]["models"][0]["isInstalled"])
 
     def test_demucs_model_resolution_prefers_explicit_name(self):
         request = {
@@ -116,6 +119,51 @@ class TestEntrypoint(unittest.TestCase):
 
     def test_demucs_model_resolution_defaults_to_htdemucs(self):
         self.assertEqual(resolve_demucs_model_name({}), "htdemucs")
+
+    def test_save_stem_audio_wav_flac_and_fallback(self):
+        import types
+
+        class _FakeAudio:
+            def __init__(self):
+                self.T = [[0.0, 0.0]]
+
+        fake_sf = types.SimpleNamespace(write=mock.MagicMock())
+        with tempfile.TemporaryDirectory() as tmp_dir, mock.patch.dict(
+            sys.modules, {"soundfile": fake_sf}
+        ):
+            wav_path = save_stem_audio(tmp_dir, "song_(Vocals)", _FakeAudio(), 44100, "WAV")
+            flac_path = save_stem_audio(tmp_dir, "song_(Vocals)", _FakeAudio(), 44100, "flac")
+            fallback_path = save_stem_audio(tmp_dir, "song_(Vocals)", _FakeAudio(), 44100, "ogg")
+
+        self.assertTrue(wav_path.endswith("song_(Vocals).wav"))
+        self.assertTrue(flac_path.endswith("song_(Vocals).flac"))
+        self.assertTrue(fallback_path.endswith("song_(Vocals).wav"))
+        self.assertEqual(fake_sf.write.call_count, 3)
+
+    def test_save_stem_audio_mp3_transcodes_and_cleans_temp_wav(self):
+        import types
+
+        class _FakeAudio:
+            def __init__(self):
+                self.T = [[0.0, 0.0]]
+
+        def _fake_write(path, _data, _sr):
+            with open(path, "wb") as handle:
+                handle.write(b"RIFF")
+
+        fake_sf = types.SimpleNamespace(write=mock.MagicMock(side_effect=_fake_write))
+        with tempfile.TemporaryDirectory() as tmp_dir, mock.patch.dict(
+            sys.modules, {"soundfile": fake_sf}
+        ), mock.patch("prismsplit_backends.base.subprocess.run") as mock_run:
+            mp3_path = save_stem_audio(tmp_dir, "song_(Vocals)", _FakeAudio(), 44100, "MP3")
+            tmp_wav = os.path.join(tmp_dir, "song_(Vocals).tmp.wav")
+            self.assertFalse(os.path.exists(tmp_wav))
+
+        self.assertTrue(mp3_path.endswith("song_(Vocals).mp3"))
+        mock_run.assert_called_once()
+        cmd = mock_run.call_args[0][0]
+        self.assertEqual(cmd[0], "ffmpeg")
+        self.assertIn("libmp3lame", cmd)
 
 
 if __name__ == "__main__":

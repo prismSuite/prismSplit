@@ -120,7 +120,9 @@ def handle_list_models(payload: dict) -> dict:
     normalized = []
     for entry in models:
         item = dict(entry)
-        item["is_installed"] = _is_installed(item, models_dir)
+        installed = _is_installed(item, models_dir)
+        item["isInstalled"] = installed
+        item["is_installed"] = installed
         normalized.append(item)
 
     return {
@@ -134,7 +136,7 @@ def handle_separate(payload: dict) -> dict:
     job_id = payload.get("job_id", "unknown")
     backend_name = payload.get("backend", "mdx")
 
-    print(json.dumps(progress_event(job_id, "Initializing backend", 10.0)))
+    print(json.dumps(progress_event(job_id, "Initializing backend", 10.0)), flush=True)
 
     try:
         backend = get_backend(backend_name)

@@ -31,7 +31,7 @@ jobs:
           cp -r engine dist/PrismSplit/
           cp -r uvr dist/PrismSplit/
           VERSION="${{ github.ref_name }}"
-          if [[ $VERSION != v* ]]; then VERSION="v0.1.0"; fi
+          if [[ $VERSION != v* ]]; then VERSION="v1.0.0"; fi
           cd dist
           tar -a -c -f prismsplit_portable_windows_${VERSION}.zip PrismSplit
 
@@ -42,7 +42,7 @@ jobs:
         shell: bash
         run: |
           VERSION="${{ github.ref_name }}"
-          if [[ $VERSION != v* ]]; then VERSION="v0.1.0"; fi
+          if [[ $VERSION != v* ]]; then VERSION="v1.0.0"; fi
           mkdir -p final-artifacts
           cp dist/prismsplit_portable_windows_${VERSION}.zip final-artifacts/
           find target/release/packager/nsis/ -name "*.exe" -exec cp {} final-artifacts/prismsplit_installer_windows_${VERSION}.exe \;
@@ -81,7 +81,7 @@ jobs:
           cp -r engine dist/PrismSplit/
           cp -r uvr dist/PrismSplit/
           VERSION="${{ github.ref_name }}"
-          if [[ $VERSION != v* ]]; then VERSION="v0.1.0"; fi
+          if [[ $VERSION != v* ]]; then VERSION="v1.0.0"; fi
           cd dist
           tar -czf prismsplit_portable_linux_${VERSION}.tar.gz PrismSplit
 
@@ -91,7 +91,7 @@ jobs:
       - name: Rename and Stage Artifacts
         run: |
           VERSION="${{ github.ref_name }}"
-          if [[ $VERSION != v* ]]; then VERSION="v0.1.0"; fi
+          if [[ $VERSION != v* ]]; then VERSION="v1.0.0"; fi
           mkdir -p final-artifacts
           cp dist/prismsplit_portable_linux_${VERSION}.tar.gz final-artifacts/
           find target/release/packager/deb/ -name "*.deb" -exec cp {} final-artifacts/prismsplit_installer_linux_${VERSION}.deb \;

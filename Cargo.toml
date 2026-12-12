@@ -1,6 +1,6 @@
 [package]
 name = "prismsplit"
-version = "0.1.0"
+version = "1.0.0"
 description = "PrismSplit Stem Separator"
 authors = ["PrismSplit"]
 edition = "2021"
@@ -28,7 +28,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 thiserror = "2.0"
 eframe = { version = "0.28", default-features = true, features = ["persistence"] }
 egui = "0.28"
-rfd = "0.14"
+rfd = "0.15"
 dotenvy = "0.15.7"
 rodio = { version = "0.19", default-features = false, features = ["wav", "flac", "minimp3", "symphonia-all"] }
 

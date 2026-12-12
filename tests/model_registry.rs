@@ -111,3 +111,81 @@ fn model_is_installed_when_target_file_exists() {
 
     assert!(registry.is_model_installed(&entry));
 }
+
+#[test]
+fn catalog_deserializes_camel_case_is_installed() {
+    let json = r#"
+    [
+      {
+        "id": "mdx_uvr_karaoke_1",
+        "name": "MDX Karaoke 1",
+        "backend": "mdx",
+        "outputKind": "vocals_instrumental",
+        "url": "https://example.com/model.onnx",
+        "sha256": "abc",
+        "sizeBytes": 42,
+        "filename": "model.onnx",
+        "version": "1.0.0",
+        "isInstalled": true
+      }
+    ]
+    "#;
+
+    let catalog = prismsplit::model_registry::load_catalog_from_str(json).unwrap();
+    assert_eq!(catalog.len(), 1);
+    assert!(catalog[0].is_installed);
+}
+
+#[test]
+fn save_catalog_writes_atomically_and_reloads() {
+    let dir = tempdir().unwrap();
+    let models_dir = dir.path().join("models");
+    let catalog_path = dir.path().join("nested").join("catalog.json");
+    let registry = prismsplit::model_registry::ModelRegistry::new(models_dir, catalog_path.clone());
+
+    let entry = prismsplit::models::ModelCatalogEntry {
+        id: "mdx_test".into(),
+        name: "MDX Test".into(),
+        backend: "mdx".into(),
+        output_kind: "vocals_instrumental".into(),
+        url: "https://example.com/test.onnx".into(),
+        sha256: "abc".into(),
+        size_bytes: 123,
+        filename: "test.onnx".into(),
+        version: "1.0.0".into(),
+        is_installed: false,
+        local_path: None,
+    };
+
+    registry.save_catalog(&[entry]).unwrap();
+
+    assert!(catalog_path.is_file());
+    assert!(!catalog_path.with_extension("json.tmp").exists());
+    let reloaded = prismsplit::model_registry::load_catalog_from_path(&catalog_path).unwrap();
+    assert_eq!(reloaded.len(), 1);
+    assert_eq!(reloaded[0].id, "mdx_test");
+}
+
+#[test]
+fn backend_ignores_empty_custom_dirs_in_config() {
+    let dir = tempdir().unwrap();
+    let app_root = dir.path().join("app");
+    let resource_dir = dir.path().join("res");
+    let config_path = dir.path().join("config.json");
+
+    fs::write(
+        &config_path,
+        r#"{"version":1,"modelsDir":"","cacheDir":"   "}"#,
+    )
+    .unwrap();
+
+    let backend = prismsplit::backend::Backend::new(app_root.clone(), resource_dir, config_path);
+    let mut updated = backend.load_config();
+    updated.models_dir = Some("".into());
+    updated.cache_dir = Some("  ".into());
+    backend.update_config(updated).unwrap();
+
+    let reloaded = backend.load_config();
+    assert!(reloaded.models_dir.is_none());
+    assert!(reloaded.cache_dir.is_none());
+}
